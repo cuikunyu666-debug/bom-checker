@@ -22,6 +22,12 @@ DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_MODEL = "deepseek-chat"
 MOUSER_SEARCH_URL = "https://api.mouser.com/api/v1/search/partnumber"
 
+# Optional backend fallback keys (for local/private use only).
+# Recommended for Streamlit Cloud / GitHub: keep these empty and set
+# DEEPSEEK_API_KEY and MOUSER_API_KEY in Streamlit Secrets or env vars.
+DEEPSEEK_API_KEY_FALLBACK = ""
+MOUSER_API_KEY_FALLBACK = ""
+
 DIRECT_ROW_LIMIT = 30
 BATCH_SIZE = 25
 MOUSER_RATE_LIMIT_SEC = 0.25
@@ -305,7 +311,7 @@ def clean_bom_with_deepseek(
                     all_components.append(item)
 
         except AuthenticationError as exc:
-            raise ValueError("Invalid DeepSeek API Key. Please check your credentials in the sidebar.") from exc
+            raise ValueError("Invalid DeepSeek API Key. Please check your backend API configuration.") from exc
         except json.JSONDecodeError as exc:
             warnings_list.append(f"AI batch {idx}/{total_batches} returned invalid JSON ({exc}).")
         except Exception as exc:
@@ -821,7 +827,7 @@ def compare_parts_with_ai(
         )
         parsed = json.loads(response.choices[0].message.content or "{}")
     except AuthenticationError as exc:
-        raise ValueError("Invalid DeepSeek API Key. Please check your credentials in the sidebar.") from exc
+        raise ValueError("Invalid DeepSeek API Key. Please check your backend API configuration.") from exc
     except Exception as exc:
         raise RuntimeError(f"AI comparison request failed: {exc}") from exc
 
@@ -1144,34 +1150,19 @@ def main() -> None:
         unsafe_allow_html=True,
     )
 
-    # --- Sidebar Configuration ---
-    default_deepseek_key = get_config_value("DEEPSEEK_API_KEY", "deepseek_api_key")
-    default_mouser_key = get_config_value("MOUSER_API_KEY", "mouser_api_key")
+    # --- Backend API Credentials (Hidden from UI) ---
+    deepseek_api_key = (
+        get_config_value("DEEPSEEK_API_KEY", "deepseek_api_key")
+        or DEEPSEEK_API_KEY_FALLBACK.strip()
+    )
+    mouser_api_key = (
+        get_config_value("MOUSER_API_KEY", "mouser_api_key")
+        or MOUSER_API_KEY_FALLBACK.strip()
+    )
 
+    # --- Sidebar Settings ---
     with st.sidebar:
-        st.header("Configuration")
-
-        deepseek_api_key = st.text_input(
-            "DeepSeek API Key",
-            value=default_deepseek_key,
-            type="password",
-            placeholder="sk-...",
-            help="Used to normalize raw BOM spreadsheets via DeepSeek-V3. Auto-loaded from DEEPSEEK_API_KEY env var or st.secrets if available.",
-        )
-        if default_deepseek_key and deepseek_api_key == default_deepseek_key:
-            st.caption("Loaded from environment / secrets.")
-
-        mouser_api_key = st.text_input(
-            "Mouser API Key",
-            value=default_mouser_key,
-            type="password",
-            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-            help="Mouser Search API v1 key. Auto-loaded from MOUSER_API_KEY env var or st.secrets if available.",
-        )
-        if default_mouser_key and mouser_api_key == default_mouser_key:
-            st.caption("Loaded from environment / secrets.")
-
-        st.divider()
+        st.header("Build Settings")
 
         build_qty = st.slider(
             "Build Quantity (PCBA Sets)",
@@ -1241,10 +1232,10 @@ def main() -> None:
 
     if analyze_clicked:
         if not deepseek_api_key.strip():
-            st.error("Missing DeepSeek API Key. Enter it in the sidebar or configure `DEEPSEEK_API_KEY`.")
+            st.error("Service configuration error: DeepSeek API key is not configured.")
             return
         if not mouser_api_key.strip():
-            st.error("Missing Mouser API Key. Enter it in the sidebar or configure `MOUSER_API_KEY`.")
+            st.error("Service configuration error: Mouser API key is not configured.")
             return
 
         progress_bar = st.progress(0.0, text="Initializing BOM analysis pipeline...")
@@ -1547,9 +1538,9 @@ def main() -> None:
         if not candidate_mpn_input:
             st.warning("Enter a Candidate Replacement MPN before running the AI comparison.")
         elif not deepseek_api_key.strip():
-            st.error("Missing DeepSeek API Key. Enter it in the sidebar.")
+            st.error("Service configuration error: DeepSeek API key is not configured.")
         elif not mouser_api_key.strip():
-            st.error("Missing Mouser API Key. Enter it in the sidebar.")
+            st.error("Service configuration error: Mouser API key is not configured.")
         else:
             cache_key = (selected_mpn.upper(), candidate_mpn_input.upper())
             existing_entry = comp_cache.get(cache_key)
